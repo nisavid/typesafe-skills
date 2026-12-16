@@ -55,6 +55,25 @@ class PolicyTests(unittest.TestCase):
                 counts['false_pass'] += accepted
         self.assertEqual(counts, {'ordinary': 7, 'accepted': 5, 'hold': 16, 'false_pass': 0})
 
+    def test_gate_passed_comment_skips_upstream_sync_candidates(self):
+        prefix = json.loads((ROOT / '.agents/fork-sync.json').read_text())['candidate_prefix']
+        lines = (ROOT / '.github/workflows/sync-ci.yml').read_text().splitlines()
+        start = lines.index('  gate-passed:')
+        end = next((i for i in range(start + 1, len(lines))
+                    if lines[i].startswith('  ') and not lines[i].startswith('   ')
+                    and not lines[i].lstrip().startswith('#')), len(lines))
+        job = lines[start + 1:end]
+        condition_at = job.index('    if: >-')
+        condition = []
+        for line in job[condition_at + 1:]:
+            if not line.startswith('      '):
+                break
+            condition.append(line.strip())
+        self.assertNotIn('||', ' '.join(condition))
+        clauses = [clause.strip() for clause in ' '.join(condition).split('&&')]
+        self.assertIn("needs.sync-ci.result == 'success'", clauses)
+        self.assertIn(f"!startsWith(github.event.pull_request.head.ref, '{prefix}')", clauses)
+
 
 if __name__ == '__main__':
     unittest.main()
